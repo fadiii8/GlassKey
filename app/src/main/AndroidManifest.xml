@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
         <package android:name="org.lsposed.manager" />
+        <package android:name="com.samsung.android.honeyboard" />
     </queries>
     <application
         android:label="GlassKey"

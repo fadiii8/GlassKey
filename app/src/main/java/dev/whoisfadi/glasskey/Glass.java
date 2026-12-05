@@ -9,108 +9,142 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
+import android.view.WindowManager;
 
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.Executor;
 
+/** Applies a translucent glass treatment to the Samsung IME window. */
 final class Glass {
-    private static final int BLUR_DP = 40;
+    private static final String TAG = "GlassKey";
+    private static final int BLUR_DP = 48;
+    private static final int BLUR_BEHIND_DP = 36;
     private static final int KEY_RADIUS_DP = 12;
-    private static final Map<View, Boolean> DONE = new WeakHashMap<>();
     private static final Map<View, Boolean> ROOTS = new WeakHashMap<>();
+    private static final Map<View, Boolean> STYLED_KEYS = new WeakHashMap<>();
+    private static final Map<Window, Boolean> BLUR_LISTENERS = new WeakHashMap<>();
 
     static void apply(InputMethodService ims, View input) {
         if (input == null) return;
-        Context c = ims;
-        float d = c.getResources().getDisplayMetrics().density;
-        boolean dark = (c.getResources().getConfiguration().uiMode
+        Context context = ims;
+        float density = context.getResources().getDisplayMetrics().density;
+        boolean dark = (context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
 
-        // 1) Window: translucent glass panel + live background blur.
-        Window w = ims.getWindow() != null ? ims.getWindow().getWindow() : null;
-        if (w != null) {
-            w.setBackgroundDrawable(panel(dark, d));
-            if (Build.VERSION.SDK_INT >= 31) {
-                w.setBackgroundBlurRadius((int) (BLUR_DP * d));
-                android.view.WindowManager.LayoutParams lp = w.getAttributes();
-                lp.setBlurBehindRadius((int) (20 * d));
-                w.setAttributes(lp);
-                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            }
-        }
+        Window window = ims.getWindow() != null ? ims.getWindow().getWindow() : null;
+        if (window != null) configureWindow(window, dark, density);
 
-        // 2) Views: clear opaque backgrounds, turn key-like views into glass keys.
+        Drawable.ConstantState keyState = key(dark, density).getConstantState();
+        int[] rootSize = new int[]{input.getWidth(), input.getHeight()};
         input.setBackgroundColor(Color.TRANSPARENT);
-        final Drawable.ConstantState keyState = key(dark, d).getConstantState();
-        final int[] rootSize = new int[]{input.getWidth(), input.getHeight()};
         walk(input, keyState, rootSize);
 
-        if (ROOTS.containsKey(input)) return;
-        ROOTS.put(input, Boolean.TRUE);
-        input.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
-            @Override public void onGlobalLayout() {
-                rootSize[0] = input.getWidth();
-                rootSize[1] = input.getHeight();
-                walk(input, keyState, rootSize);
-            }
-        });
-    }
-
-    private static void walk(View v, Drawable.ConstantState key, int[] root) {
-        if (v == null) return;
-        boolean isGroup = v instanceof ViewGroup;
-        if (!DONE.containsKey(v)) {
-            Drawable bg = v.getBackground();
-            if (bg != null) {
-                boolean small = root[0] > 0 && v.getWidth() > 0
-                        && v.getWidth() < root[0] / 3 && v.getHeight() < root[1] / 2;
-                if (!isGroup && small && (v.isClickable() || v.hasOnClickListeners())) {
-                    v.setBackground(key.newDrawable());
-                } else if (bg instanceof ColorDrawable) {
-                    v.setBackgroundColor(Color.TRANSPARENT);
+        if (!ROOTS.containsKey(input)) {
+            ROOTS.put(input, Boolean.TRUE);
+            input.getViewTreeObserver().addOnGlobalLayoutListener(
+                    new ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override public void onGlobalLayout() {
+                    if (!input.isAttachedToWindow()) return;
+                    rootSize[0] = input.getWidth();
+                    rootSize[1] = input.getHeight();
+                    walk(input, keyState, rootSize);
                 }
-            }
-            DONE.put(v, Boolean.TRUE);
-        }
-        if (isGroup) {
-            ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) walk(g.getChildAt(i), key, root);
+            });
         }
     }
 
-    static Drawable panel(boolean dark, float d) {
+    private static void configureWindow(Window window, boolean dark, float density) {
+        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+        window.setBackgroundDrawable(panel(dark));
+        window.getDecorView().setBackgroundColor(Color.TRANSPARENT);
+
+        if (Build.VERSION.SDK_INT < 31) {
+            Log.w(TAG, "Live cross-window blur requires Android 12 or newer");
+            return;
+        }
+
+        WindowManager manager = (WindowManager) window.getContext()
+                .getSystemService(Context.WINDOW_SERVICE);
+        boolean enabled = manager != null && manager.isCrossWindowBlurEnabled();
+        applyBlurFlags(window, enabled, density);
+
+        if (manager != null && !BLUR_LISTENERS.containsKey(window)) {
+            BLUR_LISTENERS.put(window, Boolean.TRUE);
+            Executor executor = command -> window.getDecorView().post(command);
+            manager.addCrossWindowBlurEnabledListener(executor, isEnabled -> {
+                if (!window.getDecorView().isAttachedToWindow()) return;
+                applyBlurFlags(window, isEnabled, density);
+                window.getDecorView().invalidate();
+                Log.i(TAG, "Cross-window blur changed: " + isEnabled);
+            });
+        }
+        Log.i(TAG, "Cross-window blur enabled=" + enabled);
+    }
+
+    private static void applyBlurFlags(Window window, boolean enabled, float density) {
+        int backgroundRadius = enabled ? Math.round(BLUR_DP * density) : 0;
+        int behindRadius = enabled ? Math.round(BLUR_BEHIND_DP * density) : 0;
+        window.setBackgroundBlurRadius(backgroundRadius);
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.setBlurBehindRadius(behindRadius);
+        window.setAttributes(params);
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        }
+    }
+
+    private static void walk(View view, Drawable.ConstantState keyState, int[] root) {
+        if (view == null) return;
+        boolean group = view instanceof ViewGroup;
+        Drawable background = view.getBackground();
+        if (group) {
+            // Large Samsung keyboard containers must stay translucent for blur to show through.
+            if (background != null) view.setBackgroundColor(Color.TRANSPARENT);
+        } else {
+            boolean keySized = root[0] > 0 && root[1] > 0 && view.getWidth() > 0
+                    && view.getWidth() < root[0] / 3 && view.getHeight() < root[1] / 2;
+            boolean clickable = view.isClickable() || view.hasOnClickListeners();
+            if (keySized && clickable && keyState != null && !STYLED_KEYS.containsKey(view)) {
+                view.setBackground(keyState.newDrawable());
+                STYLED_KEYS.put(view, Boolean.TRUE);
+            } else if (background instanceof ColorDrawable) {
+                view.setBackgroundColor(Color.TRANSPARENT);
+            }
+        }
+        if (group) {
+            ViewGroup container = (ViewGroup) view;
+            for (int i = 0; i < container.getChildCount(); i++) {
+                walk(container.getChildAt(i), keyState, root);
+            }
+        }
+    }
+
+    private static Drawable panel(boolean dark) {
         GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0x66303030, 0x99181818} : new int[]{0x66FFFFFF, 0x44FFFFFF});
+                dark ? new int[]{0x66303030, 0x99181818}
+                        : new int[]{0x66FFFFFF, 0x44FFFFFF});
         GradientDrawable edge = new GradientDrawable();
         edge.setColor(Color.TRANSPARENT);
-        edge.setStroke(Math.max(1, (int) d), 0x55FFFFFF);
+        edge.setStroke(1, 0x55FFFFFF);
         return new LayerDrawable(new Drawable[]{fill, edge});
     }
 
-    static GradientDrawable key(boolean dark, float d) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0x66FFFFFF, 0x33FFFFFF} : new int[]{0x99FFFFFF, 0x55FFFFFF});
-        g.setCornerRadius(KEY_RADIUS_DP * d);
-        g.setStroke(Math.max(1, (int) d), 0x66FFFFFF);
-        return g;
+    private static GradientDrawable key(boolean dark, float density) {
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0x66FFFFFF, 0x33FFFFFF}
+                        : new int[]{0x99FFFFFF, 0x55FFFFFF});
+        drawable.setCornerRadius(KEY_RADIUS_DP * density);
+        drawable.setStroke(Math.max(1, Math.round(density)), 0x66FFFFFF);
+        return drawable;
     }
 
-    /** Glass panel + live blur for a window we own (the GlassKey keyboard). */
-    static void window(Window w, boolean dark, float d) {
-        w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
-        w.setBackgroundDrawable(panel(dark, d));
-        if (Build.VERSION.SDK_INT >= 31) {
-            w.setBackgroundBlurRadius((int) (BLUR_DP * d));
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.setBlurBehindRadius((int) (20 * d));
-            w.setAttributes(lp);
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-        }
-    }
-
-    private Glass() {}
+    private Glass() { }
 }
