@@ -93,6 +93,13 @@ public class MainActivity extends Activity {
         tl.topMargin = p(12);
         c.addView(tryBox, tl);
 
+        LinearLayout cs = card("Settings", "Customize", "Applies the next time the keyboard opens.");
+        seek(cs, "Blur strength", "blur", 150, 80);
+        seek(cs, "Glass tint", "tint", 100, 60);
+        sw(cs, "Number row", "numrow", false);
+        sw(cs, "Vibration", "haptic", true);
+        c.addView(cs);
+
         LinearLayout card3 = card("Optional", "Samsung Keyboard (LSPosed)",
                 "Style Samsung Keyboard instead: enable GlassKey in LSPosed, tick GlassKey and Samsung Keyboard in scope, then reboot.");
         st3 = tv("", 13, WARN, true);
@@ -162,6 +169,37 @@ public class MainActivity extends Activity {
         st3.setText(active ? "\u2713 Module active" : "Module not active");
         st3.setTextColor(active ? OK : SUB);
         done.setVisibility(enabled && sel ? View.VISIBLE : View.GONE);
+    }
+
+    private android.content.SharedPreferences prefs() {
+        return getSharedPreferences("gk", MODE_PRIVATE);
+    }
+
+    private void seek(LinearLayout card, String label, String key, int max, int def) {
+        TextView l = tv(label, 14, TXT, false);
+        l.setPadding(0, p(12), 0, 0);
+        card.addView(l);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(max);
+        sb.setProgress(prefs().getInt(key, def));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar s, int v, boolean u) {
+                prefs().edit().putInt(key, v).apply();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar s) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar s) { }
+        });
+        card.addView(sb);
+    }
+
+    private void sw(LinearLayout card, String label, String key, boolean def) {
+        android.widget.Switch s = new android.widget.Switch(this);
+        s.setText(label);
+        s.setTextColor(TXT);
+        s.setChecked(prefs().getBoolean(key, def));
+        s.setPadding(0, p(12), 0, 0);
+        s.setOnCheckedChangeListener((b, on) -> prefs().edit().putBoolean(key, on).apply());
+        card.addView(s);
     }
 
     private void openLsposed() {
