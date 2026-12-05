@@ -82,7 +82,7 @@ final class Glass {
         }
     }
 
-    private static Drawable panel(boolean dark, float d) {
+    static Drawable panel(boolean dark, float d) {
         GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 dark ? new int[]{0x66303030, 0x99181818} : new int[]{0x66FFFFFF, 0x44FFFFFF});
         GradientDrawable edge = new GradientDrawable();
@@ -91,12 +91,25 @@ final class Glass {
         return new LayerDrawable(new Drawable[]{fill, edge});
     }
 
-    private static GradientDrawable key(boolean dark, float d) {
+    static GradientDrawable key(boolean dark, float d) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 dark ? new int[]{0x66FFFFFF, 0x33FFFFFF} : new int[]{0x99FFFFFF, 0x55FFFFFF});
         g.setCornerRadius(KEY_RADIUS_DP * d);
         g.setStroke(Math.max(1, (int) d), 0x66FFFFFF);
         return g;
+    }
+
+    /** Glass panel + live blur for a window we own (the GlassKey keyboard). */
+    static void window(Window w, boolean dark, float d) {
+        w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+        w.setBackgroundDrawable(panel(dark, d));
+        if (Build.VERSION.SDK_INT >= 31) {
+            w.setBackgroundBlurRadius((int) (BLUR_DP * d));
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.setBlurBehindRadius((int) (20 * d));
+            w.setAttributes(lp);
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        }
     }
 
     private Glass() {}

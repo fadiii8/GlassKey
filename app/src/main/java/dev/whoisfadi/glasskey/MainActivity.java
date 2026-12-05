@@ -11,7 +11,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodInfo;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -25,7 +27,7 @@ public class MainActivity extends Activity {
     static final String AUTHOR = "@testicleinspector_011", TG = "@idk_base";
 
     private float d;
-    private TextView st1, st2, done;
+    private TextView st1, st2, st3, done;
     private Button b2;
 
     private int p(int dp) { return Math.round(dp * d); }
@@ -58,15 +60,16 @@ public class MainActivity extends Activity {
         sub.setPadding(0, p(4), 0, p(14));
         c.addView(sub);
 
-        LinearLayout card1 = card("1", "Activate in LSPosed",
-                "Enable GlassKey in LSPosed. In scope, tick GlassKey and Samsung Keyboard, then reboot.");
+        LinearLayout card1 = card("1", "Enable GlassKey keyboard",
+                "Turn on GlassKey in your keyboard list.");
         st1 = tv("", 13, WARN, true);
         card1.addView(st1);
-        card1.addView(btn("Open LSPosed", this::openLsposed));
+        card1.addView(btn("Enable keyboard", () ->
+                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))));
         c.addView(card1);
 
-        LinearLayout card2 = card("2", "Select Samsung Keyboard",
-                "Choose Samsung Keyboard as your input method so the glass look starts working.");
+        LinearLayout card2 = card("2", "Select GlassKey",
+                "Choose GlassKey as your input method to start the live glass blur.");
         st2 = tv("", 13, WARN, true);
         card2.addView(st2);
         b2 = btn("Select input method", () -> {
@@ -76,7 +79,28 @@ public class MainActivity extends Activity {
         card2.addView(b2);
         c.addView(card2);
 
-        done = tv("All set. Open any text field and the glass keyboard is live.", 14, OK, true);
+        EditText tryBox = new EditText(this);
+        tryBox.setHint("Tap here to try GlassKey");
+        tryBox.setHintTextColor(SUB);
+        tryBox.setTextColor(TXT);
+        tryBox.setPadding(p(16), p(14), p(16), p(14));
+        GradientDrawable tb = new GradientDrawable();
+        tb.setColor(CARD);
+        tb.setCornerRadius(p(16));
+        tb.setStroke(1, 0x22FFFFFF);
+        tryBox.setBackground(tb);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = p(12);
+        c.addView(tryBox, tl);
+
+        LinearLayout card3 = card("Optional", "Samsung Keyboard (LSPosed)",
+                "Style Samsung Keyboard instead: enable GlassKey in LSPosed, tick GlassKey and Samsung Keyboard in scope, then reboot.");
+        st3 = tv("", 13, WARN, true);
+        card3.addView(st3);
+        card3.addView(btn("Open LSPosed", this::openLsposed));
+        c.addView(card3);
+
+        done = tv("All set. GlassKey is live in every text field.", 14, OK, true);
         done.setGravity(Gravity.CENTER);
         done.setPadding(0, p(16), 0, 0);
         c.addView(done);
@@ -119,16 +143,25 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        boolean active = ModuleStatus.isActive();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        boolean enabled = false;
+        if (imm != null) {
+            for (InputMethodInfo i : imm.getEnabledInputMethodList()) {
+                if (getPackageName().equals(i.getPackageName())) enabled = true;
+            }
+        }
         String ime = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-        boolean sel = ime != null && ime.contains("honeyboard");
+        boolean sel = ime != null && ime.startsWith(getPackageName() + "/");
+        boolean active = ModuleStatus.isActive();
 
-        st1.setText(active ? "\u2713 Module active" : "Not active yet");
-        st1.setTextColor(active ? OK : WARN);
-        st2.setText(sel ? "\u2713 Samsung Keyboard selected" : "Not selected yet");
+        st1.setText(enabled ? "\u2713 Keyboard enabled" : "Not enabled yet");
+        st1.setTextColor(enabled ? OK : WARN);
+        st2.setText(sel ? "\u2713 GlassKey selected" : "Not selected yet");
         st2.setTextColor(sel ? OK : WARN);
-        b2.setAlpha(active ? 1f : 0.45f);
-        done.setVisibility(active && sel ? View.VISIBLE : View.GONE);
+        b2.setAlpha(enabled ? 1f : 0.45f);
+        st3.setText(active ? "\u2713 Module active" : "Module not active");
+        st3.setTextColor(active ? OK : SUB);
+        done.setVisibility(enabled && sel ? View.VISIBLE : View.GONE);
     }
 
     private void openLsposed() {
@@ -183,7 +216,7 @@ public class MainActivity extends Activity {
         g.setCornerRadius(p(22));
         g.setStroke(1, 0x22FFFFFF);
         l.setBackground(g);
-        l.addView(tv("Step " + n, 12, ACCENT, true));
+        l.addView(tv(n.length() > 1 ? n : "Step " + n, 12, ACCENT, true));
         TextView t = tv(title, 19, TXT, true);
         t.setPadding(0, p(2), 0, p(6));
         l.addView(t);
