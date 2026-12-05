@@ -36,6 +36,10 @@ final class Glass {
             w.setBackgroundDrawable(panel(dark, d));
             if (Build.VERSION.SDK_INT >= 31) {
                 w.setBackgroundBlurRadius((int) (BLUR_DP * d));
+                android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                lp.setBlurBehindRadius((int) (20 * d));
+                w.setAttributes(lp);
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             }
         }
 

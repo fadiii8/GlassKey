@@ -20,6 +20,15 @@ public class HookEntry extends XposedModule {
     @Override
     public void onPackageReady(PackageReadyParam param) {
         Log.i(TAG, "package ready: " + param.getPackageName());
+        if ("dev.whoisfadi.glasskey".equals(param.getPackageName())) {
+            try {
+                Class<?> c = param.getClassLoader().loadClass("dev.whoisfadi.glasskey.ModuleStatus");
+                hook(c.getDeclaredMethod("isActive")).intercept(chain -> Boolean.TRUE);
+            } catch (Throwable t) {
+                Log.e(TAG, "status hook failed", t);
+            }
+            return;
+        }
         if (!TARGET.equals(param.getPackageName())) return;
         try {
             Method shown = InputMethodService.class.getDeclaredMethod("onWindowShown");
